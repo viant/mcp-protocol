@@ -4637,6 +4637,8 @@ func (j *ReadResourceResultCacheScope) UnmarshalJSON(value []byte) error {
 }
 
 type ReadResourceResultContentsElem struct {
+	contentSelection resourcecontent.Selection
+
 	// Meta corresponds to the JSON schema field "_meta".
 	Meta map[string]interface{} `json:"_meta,omitempty" yaml:"_meta,omitempty" mapstructure:"_meta,omitempty"`
 
@@ -4678,6 +4680,8 @@ func (j *ReadResourceResultContentsElem) UnmarshalJSON(value []byte) error {
 		return err
 	}
 	*j = ReadResourceResultContentsElem(plain)
+	// Keep reading older responses that included both payload fields.
+	j.contentSelection, _ = resourcecontent.FromObject(raw)
 	return nil
 }
 

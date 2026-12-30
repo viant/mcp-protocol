@@ -2,7 +2,6 @@ package skills
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"github.com/viant/jsonrpc"
 	"github.com/viant/mcp-protocol/schema"
@@ -92,17 +91,17 @@ func (s *Static) ReadResource(ctx context.Context, request *schema.ReadResourceR
 	if err := ctx.Err(); err != nil {
 		return nil, jsonrpc.NewInternalError(err.Error(), nil)
 	}
-	data, ok := s.files[request.Params.Uri]
+	uri := request.Params.Uri
+	data, ok := s.files[uri]
 	if !ok {
 		return nil, jsonrpc.NewInvalidParamsError("unknown static skill resource", nil)
 	}
-	content := schema.ReadResourceResultContentsElem{Uri: request.Params.Uri}
-	kind := s.mimes[content.Uri]
-	content.MimeType = &kind
-	if utf8.ValidString(data) && content.MimeType != nil && (strings.HasPrefix(*content.MimeType, "text/") || strings.Contains(*content.MimeType, "json") || strings.Contains(*content.MimeType, "yaml")) {
-		content.Text = data
+	kind := s.mimes[uri]
+	var content schema.ReadResourceResultContentsElem
+	if utf8.ValidString(data) && (strings.HasPrefix(kind, "text/") || strings.Contains(kind, "json") || strings.Contains(kind, "yaml")) {
+		content = schema.NewReadTextResourceContents(uri, kind, data)
 	} else {
-		content.Blob = base64.StdEncoding.EncodeToString([]byte(data))
+		content = schema.NewReadBlobResourceContents(uri, kind, []byte(data))
 	}
 	return &schema.ReadResourceResult{Contents: []schema.ReadResourceResultContentsElem{content}}, nil
 }

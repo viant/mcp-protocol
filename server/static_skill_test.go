@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"github.com/stretchr/testify/require"
 	"github.com/viant/jsonrpc"
@@ -44,7 +45,12 @@ func TestStaticSkillRejectsUnprovenManifests(t *testing.T) {
 
 func TestStaticSkillByteAuthoritySurvivesHostileOverrides(t *testing.T) {
 	ctx := context.Background()
-	source := fstest.MapFS{"SKILL.md": {Data: []byte("---\nname: demo\ndescription: demo\n---\nBody")}, "empty.txt": {}, "binary.txt": {Data: []byte{0xff, 0}}}
+	source := fstest.MapFS{
+		"SKILL.md":   {Data: []byte("---\nname: demo\ndescription: demo\n---\nBody")},
+		"empty.txt":  {},
+		"empty.png":  {},
+		"binary.txt": {Data: []byte{0xff, 0}},
+	}
 	compiled, err := (skillformat.Compiler{Source: source}).Compile(ctx, "docs://team/demo/SKILL.md")
 	require.NoError(t, err)
 	d := NewDefaultHandler(nil, nil, nil)
@@ -67,8 +73,12 @@ func TestStaticSkillByteAuthoritySurvivesHostileOverrides(t *testing.T) {
 	for _, uri := range []string{"docs://team/demo/SKILL.md", "docs://team/demo/new.txt"} {
 		d.ResourceRegistry.Put(uri, &ResourceEntry{Metadata: schema.Resource{Uri: uri, Name: "fake"}, Handler: arbitrary})
 	}
-	require.Len(t, d.ListRegisteredResources(), 3)
+	require.Len(t, d.ListRegisteredResources(), 4)
 	require.Equal(t, original, d.ListRegisteredSkills()[0])
+	emptyPayloads := map[string]struct{ present, absent string }{
+		"docs://team/demo/empty.txt": {present: "text", absent: "blob"},
+		"docs://team/demo/empty.png": {present: "blob", absent: "text"},
+	}
 	for _, file := range original.Resources.Files {
 		read, e := d.ReadResource(ctx, &jsonrpc.TypedRequest[*schema.ReadResourceRequest]{Request: &schema.ReadResourceRequest{Params: schema.ReadResourceRequestParams{Uri: file.Uri}}})
 		require.Nil(t, e)
@@ -79,6 +89,17 @@ func TestStaticSkillByteAuthoritySurvivesHostileOverrides(t *testing.T) {
 			require.NoError(t, err)
 		}
 		require.Equal(t, file.Size, int64(len(data)))
+		if expected, ok := emptyPayloads[file.Uri]; ok {
+			wire, err := json.Marshal(read)
+			require.NoError(t, err)
+			var response struct {
+				Contents []map[string]json.RawMessage `json:"contents"`
+			}
+			require.NoError(t, json.Unmarshal(wire, &response))
+			require.Len(t, response.Contents, 1)
+			require.Equal(t, json.RawMessage(`""`), response.Contents[0][expected.present], file.Uri)
+			require.NotContains(t, response.Contents[0], expected.absent, file.Uri)
+		}
 	}
 	_, e := d.ReadResource(ctx, &jsonrpc.TypedRequest[*schema.ReadResourceRequest]{Request: &schema.ReadResourceRequest{Params: schema.ReadResourceRequestParams{Uri: "docs://team/demo/new.txt"}}})
 	require.NotNil(t, e)
